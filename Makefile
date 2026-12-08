@@ -14,17 +14,16 @@ CHLOGGEN_BINARY=bin/chloggen
 CHLOGGEN = $(TOOLS_DIR)/$(CHLOGGEN_BINARY)
 CHLOGGEN_CONFIG  := .chloggen/config.yaml
 
-# From where to resolve the containers (e.g. "otel/weaver").
+# Default registry for containers with non-qualified references.
 CONTAINER_REPOSITORY=docker.io
 
 # Per container overrides for the repository resolution.
-WEAVER_CONTAINER_REPOSITORY=$(CONTAINER_REPOSITORY)
 OPA_CONTAINER_REPOSITORY=$(CONTAINER_REPOSITORY)
 
-# Versioned, non-qualified references to containers used in this Makefile.
+# Versioned references to containers used in this Makefile.
 # These are parsed from dependencies.Dockerfile so dependabot will autoupdate
 # the versions of docker files we use.
-VERSIONED_WEAVER_CONTAINER_NO_REPO=$(shell cat dependencies.Dockerfile | awk '$$4=="weaver" {print $$2}')
+WEAVER_CONTAINER=$(shell awk '$$4=="weaver" {print $$2}' dependencies.Dockerfile)
 VERSIONED_OPA_CONTAINER_NO_REPO=$(shell cat dependencies.Dockerfile | awk '$$4=="opa" {print $$2}')
 
 # Fully qualified references to containers used in this Makefile. These
@@ -33,10 +32,20 @@ VERSIONED_OPA_CONTAINER_NO_REPO=$(shell cat dependencies.Dockerfile | awk '$$4==
 # a default repository of "docker.io" is not assumed. This is intended to
 # eliminate errors from podman such as:
 #
-#    Error: short-name "otel/weaver:v1.2.3" did not resolve to an alias
+#    Error: short-name "openpolicyagent/opa:1.2.3" did not resolve to an alias
 #    and no unqualified-search registries are defined in "/etc/containers/registries.conf"
-WEAVER_CONTAINER=$(WEAVER_CONTAINER_REPOSITORY)/$(VERSIONED_WEAVER_CONTAINER_NO_REPO)
 OPA_CONTAINER=$(OPA_CONTAINER_REPOSITORY)/$(VERSIONED_OPA_CONTAINER_NO_REPO)
+
+# GitHub annotations need source paths that exist in the checked-out workspace.
+# Keep readable ANSI diagnostics and the usual container path for local runs.
+ifeq ($(GITHUB_ACTIONS),true)
+WEAVER_DIAGNOSTIC_FORMAT ?= gh_workflow_command
+WEAVER_SOURCE ?= $(PWD)/model
+else
+WEAVER_DIAGNOSTIC_FORMAT ?= ansi
+WEAVER_SOURCE ?= /home/weaver/source
+endif
+WEAVER_DIAGNOSTIC_ARGS = --diagnostic-format=$(WEAVER_DIAGNOSTIC_FORMAT)
 
 # Determine if "docker" is actually podman
 DOCKER_VERSION_OUTPUT := $(shell docker --version 2>&1)
@@ -187,10 +196,11 @@ table-generation:
 	$(DOCKER_RUN) --rm \
 		$(DOCKER_USER_IS_HOST_USER_ARG) \
 		--mount 'type=bind,source=$(PWD)/templates,target=/home/weaver/templates,readonly' \
-		--mount 'type=bind,source=$(PWD)/model,target=/home/weaver/source,readonly' \
+		--mount 'type=bind,source=$(PWD)/model,target=$(WEAVER_SOURCE),readonly' \
 		--mount 'type=bind,source=$(PWD)/docs,target=/home/weaver/target' \
 		$(WEAVER_CONTAINER) registry update-markdown \
-		--registry=/home/weaver/source \
+		$(WEAVER_DIAGNOSTIC_ARGS) \
+		--registry=$(WEAVER_SOURCE) \
 		--param registry_base_url=/docs/registry/ \
 		--templates=/home/weaver/templates \
 		--target=markdown \
@@ -207,10 +217,11 @@ registry-generation:
 	$(DOCKER_RUN) --rm \
 		$(DOCKER_USER_IS_HOST_USER_ARG) \
 		--mount 'type=bind,source=$(PWD)/templates,target=/home/weaver/templates,readonly' \
-		--mount 'type=bind,source=$(PWD)/model,target=/home/weaver/source,readonly' \
+		--mount 'type=bind,source=$(PWD)/model,target=$(WEAVER_SOURCE),readonly' \
 		--mount 'type=bind,source=$(PWD)/docs,target=/home/weaver/target' \
 		$(WEAVER_CONTAINER) registry generate \
-		  --registry=/home/weaver/source \
+		  $(WEAVER_DIAGNOSTIC_ARGS) \
+		  --registry=$(WEAVER_SOURCE) \
 		  --templates=/home/weaver/templates \
 		  markdown \
 		  /home/weaver/target/registry/
@@ -222,10 +233,11 @@ table-check:
 	$(DOCKER_RUN) --rm \
      	$(DOCKER_USER_IS_HOST_USER_ARG) \
 		--mount 'type=bind,source=$(PWD)/templates,target=/home/weaver/templates,readonly' \
-		--mount 'type=bind,source=$(PWD)/model,target=/home/weaver/source,readonly' \
+		--mount 'type=bind,source=$(PWD)/model,target=$(WEAVER_SOURCE),readonly' \
 		--mount 'type=bind,source=$(PWD)/docs,target=/home/weaver/target,readonly' \
 		$(WEAVER_CONTAINER) registry update-markdown \
-		--registry=/home/weaver/source \
+		$(WEAVER_DIAGNOSTIC_ARGS) \
+		--registry=$(WEAVER_SOURCE) \
 		--param registry_base_url=/docs/registry/ \
 		--templates=/home/weaver/templates \
 		--target=markdown \
@@ -280,10 +292,11 @@ generate-gh-issue-templates:
 	$(DOCKER_RUN) --rm \
 	$(DOCKER_USER_IS_HOST_USER_ARG) \
 	--mount 'type=bind,source=$(PWD)/internal/tools/scripts/registry,target=/home/weaver/templates,readonly' \
-	--mount 'type=bind,source=$(PWD)/model,target=/home/weaver/source,readonly' \
+	--mount 'type=bind,source=$(PWD)/model,target=$(WEAVER_SOURCE),readonly' \
 	--mount 'type=bind,source=$(TOOLS_DIR)/bin,target=/home/weaver/target' \
 	$(WEAVER_CONTAINER) registry generate \
-		--registry=/home/weaver/source \
+		$(WEAVER_DIAGNOSTIC_ARGS) \
+		--registry=$(WEAVER_SOURCE) \
 		--templates=/home/weaver/templates \
 		--v2 \
 		areas \
@@ -309,7 +322,7 @@ LATEST_RELEASED_SEMCONV_VERSION := $(shell git ls-remote --tags https://github.c
 # Only checks that are NOT provided upstream are kept locally under ./policies (see policies/README.md).
 #
 # TODO: use tag and add it to renovate once weaver-packages is released.
-WEAVER_PACKAGES_REPO=https://github.com/open-telemetry/opentelemetry-weaver-packages.git@ce835bca2ef577c73cd0cff5da811e9d0b26527d
+WEAVER_PACKAGES_REPO=https://github.com/open-telemetry/opentelemetry-weaver-packages.git@de1850842ad02d2862545f37f8c5c53b5b77376a
 .PHONY: check-policies
 check-policies:
 	$(DOCKER_RUN) --rm \
@@ -318,12 +331,13 @@ check-policies:
 		--env HOME=/home/weaver \
 		-v $(shell mktemp -d):/home/weaver/.weaver \
 		--mount 'type=bind,source=$(PWD)/policies,target=/home/weaver/policies,readonly' \
-		--mount 'type=bind,source=$(PWD)/model,target=/home/weaver/source,readonly' \
+		--mount 'type=bind,source=$(PWD)/model,target=$(WEAVER_SOURCE),readonly' \
 		--mount 'type=bind,source=$(PWD)/.weaver.toml,target=/home/weaver/.weaver.toml,readonly' \
 		${WEAVER_CONTAINER} registry check \
+		$(WEAVER_DIAGNOSTIC_ARGS) \
 		--v2 \
 		--config=/home/weaver/.weaver.toml \
-		--registry=/home/weaver/source \
+		--registry=$(WEAVER_SOURCE) \
 		--baseline-registry=https://github.com/open-telemetry/semantic-conventions/archive/refs/tags/v$(LATEST_RELEASED_SEMCONV_VERSION).zip[model] \
 		--policy=/home/weaver/policies \
 		--policy="$(WEAVER_PACKAGES_REPO)[policies/check/naming_conventions]" \
@@ -347,15 +361,46 @@ check-dead-yaml:
 	$(DOCKER_RUN) --rm \
 	$(DOCKER_USER_IS_HOST_USER_ARG) \
 	--mount 'type=bind,source=$(PWD)/internal/tools/scripts/registry,target=/home/weaver/templates,readonly' \
-	--mount 'type=bind,source=$(PWD)/model,target=/home/weaver/source,readonly' \
+	--mount 'type=bind,source=$(PWD)/model,target=$(WEAVER_SOURCE),readonly' \
 	--mount 'type=bind,source=$(TOOLS_DIR)/bin,target=/home/weaver/target' \
 	$(WEAVER_CONTAINER) registry generate \
-		--registry=/home/weaver/source \
+		$(WEAVER_DIAGNOSTIC_ARGS) \
+		--registry=$(WEAVER_SOURCE) \
 		--templates=/home/weaver/templates \
 		--v2 \
 		signal-groups \
 		/home/weaver/target
 	$(TOOLS_DIR)/scripts/find-dead-yaml.sh $(PWD)/internal/tools/bin/signal-groups.txt $(PWD)/docs
+
+# Builds the development registry release assets (all stability levels):
+#   manifest-dev.yaml  publication manifest, served at the schema URL
+#   registry-dev.yaml  resolved registry that the manifest points to
+# The -dev suffix leaves room for stable assets in the same GitHub release.
+# Weaver always writes manifest.yaml and resolved.yaml, so they are renamed.
+DEV_PUBLICATION_SCHEMA_OUTPUT ?= $(TOOLS_DIR)/bin/publication-schema-dev/$(VERSION)-dev
+.PHONY: generate-publication-schema-dev
+generate-publication-schema-dev:
+	$(if $(strip $(RESOLVED_REGISTRY_URI)),,$(error Set RESOLVED_REGISTRY_URI to the future registry-dev.yaml release asset URL))
+	@echo '$(VERSION)' | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || \
+		{ echo 'Set VERSION to the release version, e.g. make generate-publication-schema-dev VERSION=1.45.0'; exit 1; }
+	rm -rf "$(DEV_PUBLICATION_SCHEMA_OUTPUT)"
+	mkdir -p "$(DEV_PUBLICATION_SCHEMA_OUTPUT)/weaver"
+	sed 's|^schema_url:.*$$|schema_url: https://opentelemetry.io/schemas/semconv-dev/$(VERSION)-dev|' \
+		model/manifest.yaml > "$(DEV_PUBLICATION_SCHEMA_OUTPUT)/source-manifest.yaml"
+	$(DOCKER_RUN) --rm \
+		$(DOCKER_USER_IS_HOST_USER_ARG) \
+		--mount 'type=bind,source=$(PWD)/model,target=$(WEAVER_SOURCE),readonly' \
+		--mount 'type=bind,source=$(abspath $(DEV_PUBLICATION_SCHEMA_OUTPUT))/source-manifest.yaml,target=$(WEAVER_SOURCE)/manifest.yaml,readonly' \
+		--mount 'type=bind,source=$(abspath $(DEV_PUBLICATION_SCHEMA_OUTPUT))/weaver,target=/home/weaver/target' \
+		$(WEAVER_CONTAINER) registry package \
+		$(WEAVER_DIAGNOSTIC_ARGS) \
+		--v2 \
+		--registry=$(WEAVER_SOURCE) \
+		--resolved-registry-uri='$(RESOLVED_REGISTRY_URI)' \
+		--output=/home/weaver/target
+	mv "$(DEV_PUBLICATION_SCHEMA_OUTPUT)/weaver/manifest.yaml" "$(DEV_PUBLICATION_SCHEMA_OUTPUT)/manifest-dev.yaml"
+	mv "$(DEV_PUBLICATION_SCHEMA_OUTPUT)/weaver/resolved.yaml" "$(DEV_PUBLICATION_SCHEMA_OUTPUT)/registry-dev.yaml"
+	rm -rf "$(DEV_PUBLICATION_SCHEMA_OUTPUT)/weaver"
 
 NEXT_SEMCONV_VERSION ?= next
 .PHONY: generate-schema-next
@@ -367,10 +412,11 @@ generate-schema-next:
 	--env HOME=/home/weaver \
 	-v $(shell mktemp -d):/home/weaver/.weaver \
 	--mount 'type=bind,source=$(PWD)/internal/tools/scripts,target=/home/weaver/templates,readonly' \
-	--mount 'type=bind,source=$(PWD)/model,target=/home/weaver/source,readonly' \
+	--mount 'type=bind,source=$(PWD)/model,target=$(WEAVER_SOURCE),readonly' \
 	--mount 'type=bind,source=$(TOOLS_DIR)/bin,target=/home/weaver/target' \
 	$(WEAVER_CONTAINER) registry diff \
-		--registry=/home/weaver/source \
+		$(WEAVER_DIAGNOSTIC_ARGS) \
+		--registry=$(WEAVER_SOURCE) \
 		--baseline-registry=https://github.com/open-telemetry/semantic-conventions/archive/refs/tags/v$(LATEST_RELEASED_SEMCONV_VERSION).zip[model] \
 		--diff-format yaml \
 		--diff-template /home/weaver/templates/schema-diff \
@@ -378,7 +424,7 @@ generate-schema-next:
 		# --param next_version=$(NEXT_SEMCONV_VERSION)
 	$(TOOLS_DIR)/scripts/generate-schema-next.sh $(NEXT_SEMCONV_VERSION) $(LATEST_RELEASED_SEMCONV_VERSION) $(TOOLS_DIR)/bin/schema-diff.yaml
 	@tmp_file=$$(mktemp); \
-	$(SED) 's|^schema_url: https://opentelemetry.io/schemas/.*$$|schema_url: https://opentelemetry.io/schemas/$(NEXT_SEMCONV_VERSION)|' model/manifest.yaml > "$$tmp_file" && \
+	$(SED) 's|^schema_url: https://opentelemetry.io/schemas/.*$$|schema_url: https://opentelemetry.io/schemas/semconv-dev/$(NEXT_SEMCONV_VERSION)-dev|' model/manifest.yaml > "$$tmp_file" && \
 	mv "$$tmp_file" model/manifest.yaml || { \
 		rm -f "$$tmp_file"; \
 		echo "Failed to update schema_url in model/manifest.yaml"; \
