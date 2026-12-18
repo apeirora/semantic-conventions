@@ -23,13 +23,11 @@ body:
         # DO NOT manually edit it.
         # Start semconv area list
         - area:android
-        - area:app
         - area:artifact
         - area:aspnetcore
         - area:audit
         - area:aws
         - area:azure
-        - area:browser
         - area:cassandra
         - area:cicd
         - area:client
@@ -87,7 +85,6 @@ body:
         - area:security-rule
         - area:server
         - area:service
-        - area:session
         - area:signalr
         - area:source
         - area:system
