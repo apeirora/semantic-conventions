@@ -28,6 +28,7 @@ body:
         - area:android
         - area:artifact
         - area:aspnetcore
+        - area:audit
         - area:aws
         - area:azure
         - area:cassandra
