@@ -8,11 +8,12 @@ groups:
     brief: >
       Attributes for an audit record emitted through the OTel Audit Logging
       signal. An AuditRecord IS a LogRecord; all audit-specific data is carried
-      as attributes in the `audit.*` namespace.
+      as attributes in the `audit.*` namespace. Record identity uses the shared
+      `log.record.uid` attribute.
     note: >
-      The five mandatory attributes (`audit.record.id`, `audit.actor.id`,
+      The five mandatory attributes (`log.record.uid`, `audit.actor.id`,
       `audit.actor.type`, `audit.action`, `audit.outcome`) MUST be present on
-      every audit record. The SDK MUST auto-generate `audit.record.id` if the
+      every audit record. The SDK MUST auto-generate a UUID v4 for `log.record.uid` if the
       caller omits it. Absence of any other mandatory attribute is a hard error;
       the SDK MUST NOT silently drop the record.
 
@@ -31,8 +32,17 @@ groups:
       * `InstrumentationScope` (MUST be left empty).
     attributes:
       # --- mandatory ---
-      - ref: audit.record.id
+      - ref: log.record.uid
         requirement_level: required
+        note: >
+          For audit records, the SDK MUST auto-generate a UUID v4 when the caller
+          omits this attribute. The value MUST remain identical across all retries
+          of the same record. Records with the same `log.record.uid` and identical
+          payload hash are treated as idempotent duplicates by compliant sinks.
+          Records with the same UID but different payload hashes violate the
+          uniqueness requirement and MUST be treated as an integrity conflict.
+          Sinks MUST report the conflict as a hard error and MUST NOT silently
+          deduplicate the conflicting records.
       - ref: audit.actor.id
         requirement_level: required
       - ref: audit.actor.type
@@ -45,6 +55,23 @@ groups:
       # --- actor (optional enrichment) ---
       - ref: audit.actor.name
         requirement_level: opt_in
+
+      # --- initiator (delegation) ---
+      - ref: audit.initiator.id
+        requirement_level:
+          recommended: >
+            When the action was delegated and the original delegating principal
+            is known from trusted identity context.
+      - ref: audit.initiator.type
+        requirement_level:
+          recommended: When `audit.initiator.id` is present.
+      - ref: audit.initiator.name
+        requirement_level: opt_in
+
+      # --- authorization ---
+      - ref: audit.authorization.decision
+        requirement_level:
+          recommended: When an authorization decision associated with the action is known.
 
       # --- target ---
       - ref: audit.target.id

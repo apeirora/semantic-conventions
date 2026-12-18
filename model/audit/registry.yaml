@@ -1,26 +1,13 @@
 groups:
   # ---------------------------------------------------------------------------
-  # audit.record — identity and deduplication
+  # audit.record — schema versioning
   # ---------------------------------------------------------------------------
   - id: registry.audit.record
     type: attribute_group
     display_name: Audit Record Attributes
     brief: >
-      Attributes that uniquely identify and version an audit record.
+      Attributes that describe the semantic conventions schema version of an audit record.
     attributes:
-      - id: audit.record.id
-        type: string
-        stability: development
-        brief: >
-          A stable, globally unique identifier for this audit record.
-        note: >
-          The SDK MUST auto-generate a UUID v4 when the caller omits this field.
-          The value MUST remain identical across all retries of the same record.
-          Records with the same `audit.record.id` and identical payload hash are
-          treated as idempotent duplicates by compliant sinks.
-        examples:
-          - "3fa85f64-5717-4562-b3fc-2c963f66afa6"
-
       - id: audit.schema.version
         type: string
         stability: development
@@ -40,7 +27,7 @@ groups:
     display_name: Audit Actor Attributes
     brief: >
       Attributes that identify the principal (human user, service, or automated
-      system component) that initiated the auditable action.
+      system component) that directly performed the auditable action.
     attributes:
       - id: audit.actor.id
         type: string
@@ -51,6 +38,8 @@ groups:
           This SHOULD be an opaque, durable identifier (e.g. a user-UUID, service
           account name, or IAM principal ARN) that remains stable across sessions.
           Avoid using mutable display names or email addresses as the primary ID.
+          For delegated actions, identify the principal that directly performed
+          the action here and the original delegating principal in `audit.initiator.id`.
         examples:
           - "u8472"
           - "svc-deployer"
@@ -65,7 +54,7 @@ groups:
               stability: development
             - id: service
               value: "service"
-              brief: An automated service or daemon acting on its own behalf.
+              brief: An automated service or daemon acting on its own behalf or on behalf of another principal.
               stability: development
             - id: system
               value: "system"
@@ -89,6 +78,60 @@ groups:
         examples: ["alice", "alice@example.com", "Alice Smith"]
 
   # ---------------------------------------------------------------------------
+  # audit.initiator — original delegating principal
+  # ---------------------------------------------------------------------------
+  - id: registry.audit.initiator
+    type: attribute_group
+    display_name: Audit Initiator Attributes
+    brief: >
+      Attributes that identify the original principal that delegated the auditable
+      action to the actor.
+    attributes:
+      - id: audit.initiator.id
+        type: string
+        stability: development
+        brief: >
+          The stable identifier of the original principal that delegated the action.
+        note: >
+          Use an opaque, durable identifier with the same identity semantics as
+          `audit.actor.id`. Initiator attributes MUST be derived from trusted
+          identity context, not unverified client-supplied claims. They MUST be
+          omitted when there is no delegation or the original principal is unknown.
+          They identify the original delegating principal, not a complete delegation chain.
+        examples: ["user-456", "svc-orchestrator"]
+
+      - id: audit.initiator.type
+        type:
+          members:
+            - id: user
+              value: "user"
+              brief: A human user authenticated to the system.
+              stability: development
+            - id: service
+              value: "service"
+              brief: An automated service or daemon.
+              stability: development
+            - id: system
+              value: "system"
+              brief: >
+                An internal system component (scheduler, GC, background job) that
+                is not externally authenticated.
+              stability: development
+        stability: development
+        brief: >
+          The category of the original principal that delegated the action.
+        examples: ["user", "service", "system"]
+
+      - id: audit.initiator.name
+        type: string
+        stability: development
+        brief: >
+          A human-readable display name or username of the original delegating principal.
+        note: >
+          Informational only. Use `audit.initiator.id` for stable identity correlation.
+        examples: ["alice", "deployment-orchestrator"]
+
+  # ---------------------------------------------------------------------------
   # audit.action — what was done
   # ---------------------------------------------------------------------------
   - id: registry.audit.action
@@ -106,7 +149,7 @@ groups:
           SHOULD be an uppercase verb from a controlled vocabulary where possible.
           Well-known values include `LOGIN`, `LOGOUT`, `READ`, `CREATE`, `UPDATE`,
           `DELETE`, `GRANT`, `REVOKE`, `EXPORT`, `IMPORT`, `EXECUTE`, `APPROVE`,
-          `REJECT`. Custom values MAY be used when none of the well-known values
+          `REJECT`, `AUTHORIZE`. Custom values MAY be used when none of the well-known values
           applies, but SHOULD be documented in the producing service's changelog.
         examples:
           - "LOGIN"
@@ -137,7 +180,44 @@ groups:
         stability: development
         brief: >
           The result of the auditable action.
+        note: >
+          Describes the result of the action named in `audit.action`, not the
+          success of processing or delivering the audit record. A denied `DELETE`
+          action has outcome `failure`. An `AUTHORIZE` action that completes its
+          evaluation has outcome `success`, even when its decision is `deny`.
+          Use `audit.authorization.decision` to record the authorization decision
+          separately. A failed authorization evaluation has outcome `failure`;
+          omit the decision when no decision was reached.
         examples: ["success", "failure", "unknown"]
+
+  # ---------------------------------------------------------------------------
+  # audit.authorization — decision separate from operation outcome
+  # ---------------------------------------------------------------------------
+  - id: registry.audit.authorization
+    type: attribute_group
+    display_name: Audit Authorization Attributes
+    brief: >
+      Attributes that describe the authorization decision associated with the action.
+    attributes:
+      - id: audit.authorization.decision
+        type:
+          members:
+            - id: allow
+              value: "allow"
+              brief: The authorization evaluation permitted the requested action.
+              stability: development
+            - id: deny
+              value: "deny"
+              brief: The authorization evaluation denied the requested action.
+              stability: development
+        stability: development
+        brief: >
+          The authorization decision associated with the auditable action.
+        note: >
+          This is separate from `audit.outcome`, which describes the result of
+          `audit.action`. Omit this attribute when no authorization decision is
+          known. Absence MUST NOT be interpreted as `deny` or `allow`.
+        examples: ["allow", "deny"]
 
   # ---------------------------------------------------------------------------
   # audit.target — the resource acted upon
@@ -351,7 +431,7 @@ groups:
         type: string
         stability: development
         brief: >
-          The `audit.record.id` of the immediately preceding record in the same
+          The `log.record.uid` of the immediately preceding record in the same
           audit stream.
         note: >
           Provides a resolvable locator for the predecessor across shards, storage

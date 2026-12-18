@@ -5,6 +5,8 @@
 
 - [Audit Action Attributes](#audit-action-attributes)
 - [Audit Actor Attributes](#audit-actor-attributes)
+- [Audit Authorization Attributes](#audit-authorization-attributes)
+- [Audit Initiator Attributes](#audit-initiator-attributes)
 - [Audit Integrity Attributes](#audit-integrity-attributes)
 - [Audit Record Attributes](#audit-record-attributes)
 - [Audit Sequence Attributes](#audit-sequence-attributes)
@@ -20,9 +22,11 @@ Attributes that describe the operation performed by the actor.
 | Key | Stability | Value Type | Description | Example Values |
 | --- | --- | --- | --- | --- |
 | <a id="audit-action" href="#audit-action">`audit.action`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The auditable operation that was performed. [1] | `LOGIN`; `DELETE`; `GRANT`; `CONFIG_CHANGE` |
-| <a id="audit-outcome" href="#audit-outcome">`audit.outcome`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The result of the auditable action. | `success`; `failure`; `unknown` [(see more)](#audit-outcome-values) |
+| <a id="audit-outcome" href="#audit-outcome">`audit.outcome`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The result of the auditable action. [2] | `success`; `failure`; `unknown` [(see more)](#audit-outcome-values) |
 
-**[1] `audit.action`:** SHOULD be an uppercase verb from a controlled vocabulary where possible. Well-known values include `LOGIN`, `LOGOUT`, `READ`, `CREATE`, `UPDATE`, `DELETE`, `GRANT`, `REVOKE`, `EXPORT`, `IMPORT`, `EXECUTE`, `APPROVE`, `REJECT`. Custom values MAY be used when none of the well-known values applies, but SHOULD be documented in the producing service's changelog.
+**[1] `audit.action`:** SHOULD be an uppercase verb from a controlled vocabulary where possible. Well-known values include `LOGIN`, `LOGOUT`, `READ`, `CREATE`, `UPDATE`, `DELETE`, `GRANT`, `REVOKE`, `EXPORT`, `IMPORT`, `EXECUTE`, `APPROVE`, `REJECT`, `AUTHORIZE`. Custom values MAY be used when none of the well-known values applies, but SHOULD be documented in the producing service's changelog.
+
+**[2] `audit.outcome`:** Describes the result of the action named in `audit.action`, not the success of processing or delivering the audit record. A denied `DELETE` action has outcome `failure`. An `AUTHORIZE` action that completes its evaluation has outcome `success`, even when its decision is `deny`. Use `audit.authorization.decision` to record the authorization decision separately. A failed authorization evaluation has outcome `failure`; omit the decision when no decision was reached.
 
 ---
 
@@ -38,19 +42,19 @@ Attributes that describe the operation performed by the actor.
 
 ## Audit Actor Attributes
 
-Attributes that identify the principal (human user, service, or automated system component) that initiated the auditable action.
+Attributes that identify the principal (human user, service, or automated system component) that directly performed the auditable action.
 
 **Attributes:**
 
 | Key | Stability | Value Type | Description | Example Values |
 | --- | --- | --- | --- | --- |
-| <a id="audit-actor-id" href="#audit-actor-id">`audit.actor.id`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The stable identifier of the actor that performed the action. [2] | `u8472`; `svc-deployer`; `arn:aws:iam::123456789012:role/DeployRole` |
-| <a id="audit-actor-name" href="#audit-actor-name">`audit.actor.name`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | A human-readable display name or username of the actor. [3] | `alice`; `alice@example.com`; `Alice Smith` |
+| <a id="audit-actor-id" href="#audit-actor-id">`audit.actor.id`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The stable identifier of the actor that performed the action. [3] | `u8472`; `svc-deployer`; `arn:aws:iam::123456789012:role/DeployRole` |
+| <a id="audit-actor-name" href="#audit-actor-name">`audit.actor.name`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | A human-readable display name or username of the actor. [4] | `alice`; `alice@example.com`; `Alice Smith` |
 | <a id="audit-actor-type" href="#audit-actor-type">`audit.actor.type`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The category of principal that performed the action. | `user`; `service`; `system` [(see more)](#audit-actor-type-values) |
 
-**[2] `audit.actor.id`:** This SHOULD be an opaque, durable identifier (e.g. a user-UUID, service account name, or IAM principal ARN) that remains stable across sessions. Avoid using mutable display names or email addresses as the primary ID.
+**[3] `audit.actor.id`:** This SHOULD be an opaque, durable identifier (e.g. a user-UUID, service account name, or IAM principal ARN) that remains stable across sessions. Avoid using mutable display names or email addresses as the primary ID. For delegated actions, identify the principal that directly performed the action here and the original delegating principal in `audit.initiator.id`.
 
-**[3] `audit.actor.name`:** MAY be a login name, email address, or display name. This value is informational only; use `audit.actor.id` for stable identity correlation.
+**[4] `audit.actor.name`:** MAY be a login name, email address, or display name. This value is informational only; use `audit.actor.id` for stable identity correlation.
 
 ---
 
@@ -60,7 +64,58 @@ Attributes that identify the principal (human user, service, or automated system
 
 | Value | Description | Stability |
 | --- | --- | --- |
-| `service` | An automated service or daemon acting on its own behalf. | ![Development](https://img.shields.io/badge/-development-blue) |
+| `service` | An automated service or daemon acting on its own behalf or on behalf of another principal. | ![Development](https://img.shields.io/badge/-development-blue) |
+| `system` | An internal system component (scheduler, GC, background job) that is not externally authenticated. | ![Development](https://img.shields.io/badge/-development-blue) |
+| `user` | A human user authenticated to the system. | ![Development](https://img.shields.io/badge/-development-blue) |
+
+## Audit Authorization Attributes
+
+Attributes that describe the authorization decision associated with the action.
+
+**Attributes:**
+
+| Key | Stability | Value Type | Description | Example Values |
+| --- | --- | --- | --- | --- |
+| <a id="audit-authorization-decision" href="#audit-authorization-decision">`audit.authorization.decision`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The authorization decision associated with the auditable action. [5] | `allow`; `deny` [(see more)](#audit-authorization-decision-values) |
+
+**[5] `audit.authorization.decision`:** This is separate from `audit.outcome`, which describes the result of `audit.action`. Omit this attribute when no authorization decision is known. Absence MUST NOT be interpreted as `deny` or `allow`.
+
+---
+
+<a id="audit-authorization-decision-values"></a>
+
+`audit.authorization.decision` has the following list of well-known values. If one of them applies, then the respective value MUST be used; otherwise, a custom value MAY be used.
+
+| Value | Description | Stability |
+| --- | --- | --- |
+| `allow` | The authorization evaluation permitted the requested action. | ![Development](https://img.shields.io/badge/-development-blue) |
+| `deny` | The authorization evaluation denied the requested action. | ![Development](https://img.shields.io/badge/-development-blue) |
+
+## Audit Initiator Attributes
+
+Attributes that identify the original principal that delegated the auditable action to the actor.
+
+**Attributes:**
+
+| Key | Stability | Value Type | Description | Example Values |
+| --- | --- | --- | --- | --- |
+| <a id="audit-initiator-id" href="#audit-initiator-id">`audit.initiator.id`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The stable identifier of the original principal that delegated the action. [6] | `user-456`; `svc-orchestrator` |
+| <a id="audit-initiator-name" href="#audit-initiator-name">`audit.initiator.name`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | A human-readable display name or username of the original delegating principal. [7] | `alice`; `deployment-orchestrator` |
+| <a id="audit-initiator-type" href="#audit-initiator-type">`audit.initiator.type`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The category of the original principal that delegated the action. | `user`; `service`; `system` [(see more)](#audit-initiator-type-values) |
+
+**[6] `audit.initiator.id`:** Use an opaque, durable identifier with the same identity semantics as `audit.actor.id`. Initiator attributes MUST be derived from trusted identity context, not unverified client-supplied claims. They MUST be omitted when there is no delegation or the original principal is unknown. They identify the original delegating principal, not a complete delegation chain.
+
+**[7] `audit.initiator.name`:** Informational only. Use `audit.initiator.id` for stable identity correlation.
+
+---
+
+<a id="audit-initiator-type-values"></a>
+
+`audit.initiator.type` has the following list of well-known values. If one of them applies, then the respective value MUST be used; otherwise, a custom value MAY be used.
+
+| Value | Description | Stability |
+| --- | --- | --- |
+| `service` | An automated service or daemon. | ![Development](https://img.shields.io/badge/-development-blue) |
 | `system` | An internal system component (scheduler, GC, background job) that is not externally authenticated. | ![Development](https://img.shields.io/badge/-development-blue) |
 | `user` | A human user authenticated to the system. | ![Development](https://img.shields.io/badge/-development-blue) |
 
@@ -72,37 +127,34 @@ Attributes that provide cryptographic evidence that the audit record has not bee
 
 | Key | Stability | Value Type | Description | Example Values |
 | --- | --- | --- | --- | --- |
-| <a id="audit-integrity-algorithm" href="#audit-integrity-algorithm">`audit.integrity.algorithm`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The algorithm used to compute `audit.integrity.value`. [4] | `ES256`; `EdDSA`; `HMAC-SHA256` |
-| <a id="audit-integrity-canonicalization" href="#audit-integrity-canonicalization">`audit.integrity.canonicalization`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The canonicalization scheme applied to the record before signing or MACing. [5] | `jcs` |
-| <a id="audit-integrity-certificate" href="#audit-integrity-certificate">`audit.integrity.certificate`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | A reference to the key or certificate used for `audit.integrity.value`. [6] | `key-2024-01`; `SHA256:ab12cd34...` |
-| <a id="audit-integrity-signer" href="#audit-integrity-signer">`audit.integrity.signer`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | Identifies which tier produced the integrity proof in `audit.integrity.value`. [7] | `producer`; `collector` |
-| <a id="audit-integrity-value" href="#audit-integrity-value">`audit.integrity.value`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | base64-encoded cryptographic signature or MAC covering this record. [8] | `SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c` |
+| <a id="audit-integrity-algorithm" href="#audit-integrity-algorithm">`audit.integrity.algorithm`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The algorithm used to compute `audit.integrity.value`. [8] | `ES256`; `EdDSA`; `HMAC-SHA256` |
+| <a id="audit-integrity-canonicalization" href="#audit-integrity-canonicalization">`audit.integrity.canonicalization`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The canonicalization scheme applied to the record before signing or MACing. [9] | `jcs` |
+| <a id="audit-integrity-certificate" href="#audit-integrity-certificate">`audit.integrity.certificate`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | A reference to the key or certificate used for `audit.integrity.value`. [10] | `key-2024-01`; `SHA256:ab12cd34...` |
+| <a id="audit-integrity-signer" href="#audit-integrity-signer">`audit.integrity.signer`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | Identifies which tier produced the integrity proof in `audit.integrity.value`. [11] | `producer`; `collector` |
+| <a id="audit-integrity-value" href="#audit-integrity-value">`audit.integrity.value`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | base64-encoded cryptographic signature or MAC covering this record. [12] | `SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c` |
 
-**[4] `audit.integrity.algorithm`:** MUST be set as a Resource attribute whenever `audit.integrity.value` is present on any record emitted by this resource. Use a JWA identifier (RFC 7518) for asymmetric signatures (e.g. `ES256`, `RS256`, `EdDSA`) or an IANA MAC Algorithm identifier for symmetric MACs (e.g. `HMAC-SHA256`).
+**[8] `audit.integrity.algorithm`:** MUST be set as a Resource attribute whenever `audit.integrity.value` is present on any record emitted by this resource. Use a JWA identifier (RFC 7518) for asymmetric signatures (e.g. `ES256`, `RS256`, `EdDSA`) or an IANA MAC Algorithm identifier for symmetric MACs (e.g. `HMAC-SHA256`).
 
-**[5] `audit.integrity.canonicalization`:** Defaults to `jcs` (RFC 8785 JSON Canonicalization Scheme). Set explicitly when any other canonicalization is used so that verifiers can reproduce the exact byte sequence that was signed. MUST be omitted when `jcs` is used.
+**[9] `audit.integrity.canonicalization`:** Defaults to `jcs` (RFC 8785 JSON Canonicalization Scheme). Set explicitly when any other canonicalization is used so that verifiers can reproduce the exact byte sequence that was signed. MUST be omitted when `jcs` is used.
 
-**[6] `audit.integrity.certificate`:** MUST be set as a Resource attribute (together with `audit.integrity.algorithm`) whenever `audit.integrity.value` is present on any record emitted by this resource. Because a service instance uses a single signing key for its entire lifetime, both `audit.integrity.algorithm` and `audit.integrity.certificate` are constant across all records from the same resource and therefore belong on the Resource, not on individual records.
+**[10] `audit.integrity.certificate`:** MUST be set as a Resource attribute (together with `audit.integrity.algorithm`) whenever `audit.integrity.value` is present on any record emitted by this resource. Because a service instance uses a single signing key for its entire lifetime, both `audit.integrity.algorithm` and `audit.integrity.certificate` are constant across all records from the same resource and therefore belong on the Resource, not on individual records.
 Acceptable forms (in order of preference): a Key ID / `kid` (JOSE header parameter), a DER-encoded X.509 certificate base64-encoded, an X.509 certificate fingerprint (SHA-256 hex), or an Issuer + Serial Number pair. Receivers MUST NOT use this field alone for trust decisions; key validation MUST be performed out-of-band.
 
-**[7] `audit.integrity.signer`:** `producer` means the SDK computed the value before export. `collector` means a Tier-2 Collector signed or re-signed the record after receiving it. When absent, `producer` SHOULD be assumed.
+**[11] `audit.integrity.signer`:** `producer` means the SDK computed the value before export. `collector` means a Tier-2 Collector signed or re-signed the record after receiving it. When absent, `producer` SHOULD be assumed.
 
-**[8] `audit.integrity.value`:** The input to the signing / MAC operation MUST be the canonical serialization of the `AuditRecord` with all `audit.integrity.*` attributes excluded. The default canonicalization is JCS (RFC 8785); set `audit.integrity.canonicalization` when a different scheme is used. `audit.integrity.algorithm` MUST be set on the emitting Resource whenever this attribute is present.
+**[12] `audit.integrity.value`:** The input to the signing / MAC operation MUST be the canonical serialization of the `AuditRecord` with all `audit.integrity.*` attributes excluded. The default canonicalization is JCS (RFC 8785); set `audit.integrity.canonicalization` when a different scheme is used. `audit.integrity.algorithm` MUST be set on the emitting Resource whenever this attribute is present.
 
 ## Audit Record Attributes
 
-Attributes that uniquely identify and version an audit record.
+Attributes that describe the semantic conventions schema version of an audit record.
 
 **Attributes:**
 
 | Key | Stability | Value Type | Description | Example Values |
 | --- | --- | --- | --- | --- |
-| <a id="audit-record-id" href="#audit-record-id">`audit.record.id`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | A stable, globally unique identifier for this audit record. [9] | `3fa85f64-5717-4562-b3fc-2c963f66afa6` |
-| <a id="audit-schema-version" href="#audit-schema-version">`audit.schema.version`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The version of the audit semantic conventions schema used by this record. [10] | `1.0.0`; `1.2.0` |
+| <a id="audit-schema-version" href="#audit-schema-version">`audit.schema.version`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The version of the audit semantic conventions schema used by this record. [13] | `1.0.0`; `1.2.0` |
 
-**[9] `audit.record.id`:** The SDK MUST auto-generate a UUID v4 when the caller omits this field. The value MUST remain identical across all retries of the same record. Records with the same `audit.record.id` and identical payload hash are treated as idempotent duplicates by compliant sinks.
-
-**[10] `audit.schema.version`:** Follows semantic versioning (MAJOR.MINOR.PATCH). Receivers MAY use this value to select the matching validation schema for the record's attribute vocabulary.
+**[13] `audit.schema.version`:** Follows semantic versioning (MAJOR.MINOR.PATCH). Receivers MAY use this value to select the matching validation schema for the record's attribute vocabulary.
 
 ## Audit Sequence Attributes
 
@@ -112,21 +164,21 @@ Attributes that link audit records into an ordered, tamper-evident chain within 
 
 | Key | Stability | Value Type | Description | Example Values |
 | --- | --- | --- | --- | --- |
-| <a id="audit-sequence-end" href="#audit-sequence-end">`audit.sequence.end`</a> | ![Development](https://img.shields.io/badge/-development-blue) | boolean | Set to `true` on the last record of a gracefully closed audit stream. [11] | `true` |
-| <a id="audit-sequence-number" href="#audit-sequence-number">`audit.sequence.number`</a> | ![Development](https://img.shields.io/badge/-development-blue) | int | A monotonically increasing counter assigned to each record within a single audit stream. [12] | `1`; `42`; `1000001` |
-| <a id="audit-sequence-previous-hash" href="#audit-sequence-previous-hash">`audit.sequence.previous_hash`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | SHA-256 hex digest of the `IntegrityHash` field of the immediately preceding record in the same audit stream. [13] | `a3f1c2e4b5d6a7f8e9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2` |
-| <a id="audit-sequence-previous-record-id" href="#audit-sequence-previous-record-id">`audit.sequence.previous_record_id`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The `audit.record.id` of the immediately preceding record in the same audit stream. [14] | `3fa85f64-5717-4562-b3fc-2c963f66afa6` |
-| <a id="audit-sequence-stream-id" href="#audit-sequence-stream-id">`audit.sequence.stream_id`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | An opaque identifier that scopes the hash chain to a single audit stream. [15] | `7c9e6679-7425-40de-944b-e07fc1f90ae7` |
+| <a id="audit-sequence-end" href="#audit-sequence-end">`audit.sequence.end`</a> | ![Development](https://img.shields.io/badge/-development-blue) | boolean | Set to `true` on the last record of a gracefully closed audit stream. [14] | `true` |
+| <a id="audit-sequence-number" href="#audit-sequence-number">`audit.sequence.number`</a> | ![Development](https://img.shields.io/badge/-development-blue) | int | A monotonically increasing counter assigned to each record within a single audit stream. [15] | `1`; `42`; `1000001` |
+| <a id="audit-sequence-previous-hash" href="#audit-sequence-previous-hash">`audit.sequence.previous_hash`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | SHA-256 hex digest of the `IntegrityHash` field of the immediately preceding record in the same audit stream. [16] | `a3f1c2e4b5d6a7f8e9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d0e1f2` |
+| <a id="audit-sequence-previous-record-id" href="#audit-sequence-previous-record-id">`audit.sequence.previous_record_id`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The `log.record.uid` of the immediately preceding record in the same audit stream. [17] | `3fa85f64-5717-4562-b3fc-2c963f66afa6` |
+| <a id="audit-sequence-stream-id" href="#audit-sequence-stream-id">`audit.sequence.stream_id`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | An opaque identifier that scopes the hash chain to a single audit stream. [18] | `7c9e6679-7425-40de-944b-e07fc1f90ae7` |
 
-**[11] `audit.sequence.end`:** Emitted by the SDK during `ForceFlush` or `Shutdown` to mark the terminal record of a stream. Absence is normal for all intermediate records — do not treat absence as an error.
+**[14] `audit.sequence.end`:** Emitted by the SDK during `ForceFlush` or `Shutdown` to mark the terminal record of a stream. Absence is normal for all intermediate records — do not treat absence as an error.
 
-**[12] `audit.sequence.number`:** Compliant sinks and Tier-2 Collectors MUST verify that consecutive records within the same stream have strictly increasing sequence numbers. Gaps MUST trigger a gap-detection warning and a security event log entry. The counter SHOULD start at 1 and increment by 1 per emitted record, but implementations MAY use a larger step if records can be emitted concurrently from multiple threads.
+**[15] `audit.sequence.number`:** Compliant sinks and Tier-2 Collectors MUST verify that consecutive records within the same stream have strictly increasing sequence numbers. Gaps MUST trigger a gap-detection warning and a security event log entry. The counter SHOULD start at 1 and increment by 1 per emitted record, but implementations MAY use a larger step if records can be emitted concurrently from multiple threads.
 
-**[13] `audit.sequence.previous_hash`:** Including the previous record's sink-acknowledged hash in the current record creates an append-only hash chain. Any retroactive modification of a record is detectable by re-verifying the chain. MUST be omitted on the genesis (first) record of a stream — absence is the normative signal; no magic sentinel constant is required.
+**[16] `audit.sequence.previous_hash`:** Including the previous record's sink-acknowledged hash in the current record creates an append-only hash chain. Any retroactive modification of a record is detectable by re-verifying the chain. MUST be omitted on the genesis (first) record of a stream — absence is the normative signal; no magic sentinel constant is required.
 
-**[14] `audit.sequence.previous_record_id`:** Provides a resolvable locator for the predecessor across shards, storage systems, and retention boundaries, complementing `audit.sequence.previous_hash`. MUST be omitted on the genesis (first) record of a stream.
+**[17] `audit.sequence.previous_record_id`:** Provides a resolvable locator for the predecessor across shards, storage systems, and retention boundaries, complementing `audit.sequence.previous_hash`. MUST be omitted on the genesis (first) record of a stream.
 
-**[15] `audit.sequence.stream_id`:** The SDK SHOULD generate a UUID v4 once per `AuditLogger` instance and include it on every record emitted by that logger.
+**[18] `audit.sequence.stream_id`:** The SDK SHOULD generate a UUID v4 once per `AuditLogger` instance and include it on every record emitted by that logger.
 
 ## Audit Source Attributes
 
@@ -136,12 +188,12 @@ Attributes that describe the network origin or calling context of the action.
 
 | Key | Stability | Value Type | Description | Example Values |
 | --- | --- | --- | --- | --- |
-| <a id="audit-source-id" href="#audit-source-id">`audit.source.id`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | A stable identifier for the source system or network endpoint that originated the action. [16] | `192.0.2.42`; `device-uuid-abcd1234` |
-| <a id="audit-source-type" href="#audit-source-type">`audit.source.type`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The category of origin that initiated the action. [17] | `IPv4`; `IPv6`; `hostname` |
+| <a id="audit-source-id" href="#audit-source-id">`audit.source.id`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | A stable identifier for the source system or network endpoint that originated the action. [19] | `192.0.2.42`; `device-uuid-abcd1234` |
+| <a id="audit-source-type" href="#audit-source-type">`audit.source.type`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The category of origin that initiated the action. [20] | `IPv4`; `IPv6`; `hostname` |
 
-**[16] `audit.source.id`:** MAY be an IP address, a device UUID, or a service mesh endpoint ID. Prefer stable identifiers (device UUID) over ephemeral ones (IP address) when both are available.
+**[19] `audit.source.id`:** MAY be an IP address, a device UUID, or a service mesh endpoint ID. Prefer stable identifiers (device UUID) over ephemeral ones (IP address) when both are available.
 
-**[17] `audit.source.type`:** Well-known values: `ipv4`, `ipv6`, `hostname`. Custom values MAY be used.
+**[20] `audit.source.type`:** Well-known values: `ipv4`, `ipv6`, `hostname`. Custom values MAY be used.
 
 ## Audit Target Attributes
 
@@ -151,12 +203,12 @@ Attributes that describe the resource or object that was acted upon.
 
 | Key | Stability | Value Type | Description | Example Values |
 | --- | --- | --- | --- | --- |
-| <a id="audit-target-id" href="#audit-target-id">`audit.target.id`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The stable identifier of the resource that was the target of the action. [18] | `document-42`; `arn:aws:s3:::my-bucket/key`; `/api/v1/users/9f81` |
-| <a id="audit-target-name" href="#audit-target-name">`audit.target.name`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | A human-readable name or label of the target resource. [19] | `production-deploy`; `Q1-invoice-7734` |
-| <a id="audit-target-type" href="#audit-target-type">`audit.target.type`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The type or resource kind of the target. [20] | `User`; `apps/v1/Deployment`; `finance.invoice` |
+| <a id="audit-target-id" href="#audit-target-id">`audit.target.id`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The stable identifier of the resource that was the target of the action. [21] | `document-42`; `arn:aws:s3:::my-bucket/key`; `/api/v1/users/9f81` |
+| <a id="audit-target-name" href="#audit-target-name">`audit.target.name`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | A human-readable name or label of the target resource. [22] | `production-deploy`; `Q1-invoice-7734` |
+| <a id="audit-target-type" href="#audit-target-type">`audit.target.type`</a> | ![Development](https://img.shields.io/badge/-development-blue) | string | The type or resource kind of the target. [23] | `User`; `apps/v1/Deployment`; `finance.invoice` |
 
-**[18] `audit.target.id`:** SHOULD be the primary key, ARN, URI, or equivalent durable identifier of the resource. When acting on a collection rather than a single resource, this MAY contain the collection identifier.
+**[21] `audit.target.id`:** SHOULD be the primary key, ARN, URI, or equivalent durable identifier of the resource. When acting on a collection rather than a single resource, this MAY contain the collection identifier.
 
-**[19] `audit.target.name`:** Informational only. Use `audit.target.id` for stable identity correlation.
+**[22] `audit.target.name`:** Informational only. Use `audit.target.id` for stable identity correlation.
 
-**[20] `audit.target.type`:** SHOULD use a fully-qualified type where available (e.g. a Kubernetes GroupVersionResource or an IAM resource type). For domain-specific types a short qualified name MAY be used (e.g. `finance.invoice`).
+**[23] `audit.target.type`:** SHOULD use a fully-qualified type where available (e.g. a Kubernetes GroupVersionResource or an IAM resource type). For domain-specific types a short qualified name MAY be used (e.g. `finance.invoice`).
